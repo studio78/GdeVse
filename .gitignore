@@ -1,0 +1,7 @@
+venv/
+__pycache__/
+*.pyc
+*.csv
+.env
+config.py
+*.bak
