@@ -1,11 +1,24 @@
-"""Минимальный клиент публичного Web API ELMA365 для задач проекта."""
+"""Минимальный клиент публичного Web API ELMA365."""
 from __future__ import annotations
 
+import os
 from typing import Any, Dict, Iterable, List, Optional
 
 import requests
 
-import config
+# Пути приложений ELMA365 по умолчанию. Переопределяются через
+# ElmaClient(apps={...}) или аргументом app= в методах выгрузки.
+DEFAULT_APPS: Dict[str, str] = {
+    # Приложение «Отпуска»: POST /pub/v1/app/{vacations}/list.
+    "vacations": "app/absences/vacations",
+    # Справочник «Сотрудники» (актуальные данные, sync с 1C): kedo_staff
+    # в записях отпусков ссылается на элементы этого приложения.
+    "staff": "app/kedo/staff",
+    # Справочник «Структурные подразделения» (актуальная оргструктура).
+    "subdivision": "app/kedo/structural_subdivision",
+    # Справочник «Должности» (kedo/staff.position → названия должностей).
+    "position": "app/kedo/position",
+}
 
 
 class ElmaAPIError(RuntimeError):
@@ -17,14 +30,47 @@ class ElmaAPIError(RuntimeError):
         self.payload = payload
 
 
+class ElmaConfigError(ElmaAPIError):
+    """Не настроены параметры подключения: адрес портала или токен."""
+
+
 class ElmaClient:
-    """Клиент: список отпусков и справочник пользователей."""
+    """Клиент публичного Web API ELMA365: элементы приложений и пользователи.
+
+    Параметры подключения разрешаются в порядке приоритета:
+    явные аргументы → переменные окружения ``ELMA_BASE_URL`` / ``ELMA_TOKEN``;
+    если ни один не задан — :class:`ElmaConfigError`.
+
+    Пример::
+
+        client = ElmaClient(base_url="https://portal.example.com", token="...")
+        vacations = client.list_vacations()
+    """
 
     MAX_PAGE_SIZE = 10000
 
-    def __init__(self, base_url: str = config.BASE_URL, token: str = config.TOKEN, timeout: int = 30):
+    def __init__(
+        self,
+        base_url: Optional[str] = None,
+        token: Optional[str] = None,
+        timeout: int = 30,
+        apps: Optional[Dict[str, str]] = None,
+    ):
+        base_url = base_url or os.environ.get("ELMA_BASE_URL")
+        token = token or os.environ.get("ELMA_TOKEN")
+        if not base_url:
+            raise ElmaConfigError(
+                "не задан адрес портала ELMA365: передайте base_url=... "
+                "или установите переменную окружения ELMA_BASE_URL"
+            )
+        if not token:
+            raise ElmaConfigError(
+                "не задан токен ELMA365: передайте token=... "
+                "или установите переменную окружения ELMA_TOKEN"
+            )
         self.base_url = base_url.rstrip("/")
         self.timeout = timeout
+        self.apps = {**DEFAULT_APPS, **(apps or {})}
         self.session = requests.Session()
         self.session.headers.update({
             "Authorization": f"Bearer {token}",
@@ -55,10 +101,6 @@ class ElmaClient:
             )
         return data.get("result") or {}
 
-    # ------------------------------------------------------------------ #
-    # Публичные методы
-    # ------------------------------------------------------------------ #
-
     def _list_app(
         self,
         app: str,
@@ -69,7 +111,7 @@ class ElmaClient:
         """Общая постраничная выгрузка списка элементов приложения.
 
         :param app: путь приложения, например ``app/absences/vacations`` или ``app/kedo/staff``.
-        :param filter: «raw-filter» (см. :mod:`filters`), ``None`` — без фильтрации.
+        :param filter: «raw-filter» (см. :mod:`elma365.filters`), ``None`` — без фильтрации.
         :param page_size: размер страницы, максимум 10000.
         :param fields: частичная загрузка полей, например ``{"structural_subdivision": True}``.
         """
@@ -98,26 +140,33 @@ class ElmaClient:
                 break
         return items
 
+    # ------------------------------------------------------------------ #
+    # Публичные методы
+    # ------------------------------------------------------------------ #
+
     def list_vacations(
         self,
         filter: Optional[dict] = None,
         page_size: int = 1000,
         fields: Optional[dict] = None,
+        app: Optional[str] = None,
     ) -> List[dict]:
-        """Получить все записи о отпусках с учётом постраничной выгрузки."""
-        return self._list_app(config.VACATIONS_APP, filter=filter, page_size=page_size, fields=fields)
+        """Получить все записи об отпусках с учётом постраничной выгрузки."""
+        return self._list_app(
+            app or self.apps["vacations"], filter=filter, page_size=page_size, fields=fields
+        )
 
-    def list_staff(self, fields: Optional[dict] = None) -> List[dict]:
+    def list_staff(self, fields: Optional[dict] = None, app: Optional[str] = None) -> List[dict]:
         """Получить всех сотрудников справочника kedo/staff (включая уволенных)."""
-        return self._list_app(config.STAFF_APP, page_size=self.MAX_PAGE_SIZE, fields=fields)
+        return self._list_app(app or self.apps["staff"], page_size=self.MAX_PAGE_SIZE, fields=fields)
 
-    def list_structural_subdivisions(self) -> List[dict]:
+    def list_structural_subdivisions(self, app: Optional[str] = None) -> List[dict]:
         """Получить справочник структурных подразделений (kedo/structural_subdivision)."""
-        return self._list_app(config.SUBDIVISION_APP, page_size=self.MAX_PAGE_SIZE)
+        return self._list_app(app or self.apps["subdivision"], page_size=self.MAX_PAGE_SIZE)
 
-    def list_positions(self) -> List[dict]:
+    def list_positions(self, app: Optional[str] = None) -> List[dict]:
         """Получить справочник должностей (kedo/position)."""
-        return self._list_app(config.POSITION_APP, page_size=self.MAX_PAGE_SIZE)
+        return self._list_app(app or self.apps["position"], page_size=self.MAX_PAGE_SIZE)
 
     def get_users(self, user_ids: Iterable[str], chunk_size: int = 200) -> Dict[str, dict]:
         """Получить пользователей по списку ID.

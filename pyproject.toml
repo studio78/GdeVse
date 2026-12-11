@@ -1,0 +1,19 @@
+[build-system]
+requires = ["setuptools>=61.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "elma365"
+version = "0.1.0"
+description = "Клиент публичного Web API ELMA365 и CLI-отчёт по отпускам сотрудников"
+readme = "README.md"
+requires-python = ">=3.9"
+dependencies = [
+    "requests>=2.28",
+]
+
+[project.scripts]
+elma-vacations = "elma365.cli:main"
+
+[tool.setuptools.packages.find]
+include = ["elma365*"]

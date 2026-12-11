@@ -18,10 +18,11 @@ ELMA365 `absences/vacations` и фильтрует его по:
    .\venv\Scripts\Activate.ps1
    ```
 
-2. Установите зависимости:
+2. Установите пакет с зависимостями (режим разработки — правки в коде
+   подхватываются сразу):
 
    ```powershell
-   pip install -r requirements.txt
+   pip install -e .
    ```
 
 ## Запуск
@@ -59,6 +60,12 @@ python main.py --date-from 2026-11-01 --date-to 2026-11-30 --csv november.csv
 
 # Вывод в JSON
 python main.py --json
+```
+
+Те же опции доступны через консольную команду `elma-vacations` — она создаётся при установке пакета (`pip install -e .`):
+
+```powershell
+elma-vacations --week
 ```
 
 ## Опции
@@ -155,6 +162,47 @@ employee;position;subdivision;type;start;end;days;status;employee_id
 
 `config.py` указан в `.gitignore` — токен не попадёт в репозиторий.
 
+## Использование как библиотеки
+
+Пакет устанавливается в другие проекты напрямую из репозитория:
+
+```powershell
+pip install git+https://github.com/studio78/GdeVse.git
+```
+
+Клиент API и построители фильтров:
+
+```python
+from elma365 import ElmaClient, filters
+
+# Параметры можно передать аргументами или задать переменными окружения
+# ELMA_BASE_URL / ELMA_TOKEN — тогда конструктор пустой:
+client = ElmaClient(base_url="https://portal.example.com", token="...")
+
+flt = filters.and_(
+    filters.lte("start", "2026-12-31T21:00:00Z"),
+    filters.gte("end", "2026-12-01T20:59:59Z"),
+)
+vacations = client.list_vacations(filter=flt)
+```
+
+Прикладная логика (фильтр отпусков по периоду с учётом часового пояса,
+справочники сотрудников/подразделений/должностей, сбор записей, CSV):
+
+```python
+import datetime as dt
+
+from elma365 import ElmaClient, hr
+
+client = ElmaClient()
+today = dt.date.today()
+vacations = client.list_vacations(filter=hr.build_filter(today, today))
+_, staff_divisions, staff_positions = hr.build_reference_maps(client)
+```
+
+Пути приложений ELMA365 настраиваются через `ElmaClient(apps={...})`
+(ключи: `vacations`, `staff`, `subdivision`, `position`).
+
 ## Как это работает
 
 - Эндпоинты:
@@ -191,7 +239,13 @@ employee;position;subdivision;type;start;end;days;status;employee_id
 
 ## Структура
 
+- `elma365/` — устанавливаемый Python-пакет:
+  - `client.py` — HTTP-клиент ELMA365 (пагинация, обработка ошибок);
+  - `filters.py` — построители raw-filter;
+  - `hr/` — прикладная логика: `vacations.py` (фильтры отпусков),
+    `references.py` (справочники), `records.py` (сбор записей и CSV);
+  - `cli.py` — командный интерфейс;
+- `main.py` — тонкая обёртка для `python main.py` (реализация в `elma365.cli`);
 - `config.example.py` — шаблон конфигурации (скопируйте в `config.py` — он не коммитится);
-- `filters.py` — построители raw-filter;
-- `elma_client.py` — HTTP-клиент (пагинация, обработка ошибок);
-- `main.py` — командный интерфейс.
+- `pyproject.toml` — метаданные пакета;
+- `run.bat` — еженедельная выгрузка отчёта по подразделению в CSV.

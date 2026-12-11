@@ -5,7 +5,7 @@
 
 Пример::
 
-    import filters
+    from elma365 import filters
 
     flt = filters.and_(
         filters.lte("start", "2026-10-27T21:00:00Z"),

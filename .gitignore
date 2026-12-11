@@ -5,3 +5,6 @@ __pycache__/
 .env
 config.py
 *.bak
+*.egg-info/
+build/
+dist/
