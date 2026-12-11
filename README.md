@@ -170,6 +170,9 @@ employee;position;subdivision;type;start;end;days;status;employee_id
 pip install git+https://github.com/studio78/GdeVse.git
 ```
 
+Полная документация библиотеки — эндпоинты, методы и параметры:
+[elma365/README.md](elma365/README.md).
+
 Клиент API и построители фильтров:
 
 ```python
